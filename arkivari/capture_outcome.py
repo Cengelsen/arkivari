@@ -20,6 +20,7 @@ class CaptureOutcomeKind(str, Enum):
     DEFERRED_IA_BUSY = "deferred_ia_busy"
     DEFERRED_NETWORK_ERROR = "deferred_network_error"
     BLOCKED_DAILY_URL_CAP = "blocked_daily_url_cap"
+    BLOCKED_IA_BLOCKLIST = "blocked_ia_blocklist"
     CAPTURE_ERROR = "capture_error"
 
 
@@ -67,6 +68,9 @@ def classify_archive_error(error: str | None) -> CaptureOutcomeKind:
 
     if "error:too-many-daily-captures" in lowered:
         return CaptureOutcomeKind.BLOCKED_DAILY_URL_CAP
+
+    if "error:blocked-url" in lowered:
+        return CaptureOutcomeKind.BLOCKED_IA_BLOCKLIST
 
     if "429" in error or "rate limit" in lowered:
         return CaptureOutcomeKind.DEFERRED_SUBMIT_RATE_LIMIT
@@ -201,6 +205,14 @@ def log_capture_outcome(
         log.error(
             "IA URL daily cap reached (10 captures/URL/day); re-queued: %s",
             url,
+        )
+        return kind
+
+    if kind == CaptureOutcomeKind.BLOCKED_IA_BLOCKLIST:
+        log.warning(
+            "IA Save Page Now block list; marked failed (not re-queued): %s — %s",
+            url,
+            _short_detail(detail),
         )
         return kind
 

@@ -40,6 +40,13 @@ class TestClassifyArchiveError:
             == CaptureOutcomeKind.BLOCKED_DAILY_URL_CAP
         )
 
+    def test_ia_blocklist(self) -> None:
+        msg = (
+            'No capture job returned: {"status": "error", '
+            '"status_ext": "error:blocked-url", "message": "blocked"}'
+        )
+        assert classify_archive_error(msg) == CaptureOutcomeKind.BLOCKED_IA_BLOCKLIST
+
     def test_ia_job_error(self) -> None:
         assert (
             classify_archive_error("error:no-access: Target URL could not be accessed")
@@ -66,6 +73,9 @@ class TestDeferredOutcomes:
 
     def test_capture_error_not_deferred(self) -> None:
         assert not is_deferred_outcome(CaptureOutcomeKind.CAPTURE_ERROR)
+
+    def test_blocklist_not_deferred(self) -> None:
+        assert not is_deferred_outcome(CaptureOutcomeKind.BLOCKED_IA_BLOCKLIST)
 
     def test_network_error_is_deferred(self) -> None:
         assert is_deferred_outcome(CaptureOutcomeKind.DEFERRED_NETWORK_ERROR)

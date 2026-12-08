@@ -41,11 +41,12 @@ func (s *Scheduler) RunOnce(ctx context.Context) error {
 		log.Printf("no URLs discovered for %s", domain.Host)
 	} else {
 		log.Printf(
-			"stored %d rows for %s (discovered=%d validated=%d batches=%d throttle=%d)",
+			"stored %d rows for %s (discovered=%d validated=%d excluded_archive=%d batches=%d throttle=%d)",
 			res.Persist.StoredRows,
 			domain.Host,
 			res.URLsDiscovered(),
 			res.Persist.Validated,
+			res.Persist.ExcludedArchive,
 			res.Persist.ValidationBatches,
 			res.Throttle.Total,
 		)

@@ -247,7 +247,10 @@ def run_archive_session(
                     elif kind == CaptureOutcomeKind.DEFERRED_NETWORK_ERROR:
                         rate_limiter.cooldown(NETWORK_COOLDOWN_SECONDS)
                         cooldown = NETWORK_COOLDOWN_SECONDS
-                    queue.move_to_back(url)
+                    if kind == CaptureOutcomeKind.BLOCKED_IA_BLOCKLIST:
+                        queue.apply_archive_failure(result)
+                    else:
+                        queue.move_to_back(url)
                     log_capture_outcome(
                         log,
                         result,

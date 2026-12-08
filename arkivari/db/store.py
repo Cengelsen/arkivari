@@ -227,6 +227,27 @@ class PostgresArchiveStore:
                         )
             self._has_pending = True
 
+    def apply_archive_failure(self, result: ArchiveResult) -> None:
+        with self._lock:
+            claimed = self._claimed.pop(result.url, None)
+            if not claimed:
+                return
+            with self._pool.connection() as conn:
+                conn.execute(
+                    """
+                    UPDATE urls
+                    SET archive_status = 'failed',
+                        last_error = %s,
+                        lease_until = NULL,
+                        lease_owner = NULL,
+                        updated_at = NOW()
+                    WHERE id = %s
+                    """,
+                    ((result.error or "Capture failed")[:500], claimed.url_id),
+                )
+                conn.commit()
+            self.refresh_pending_flag()
+
     def move_to_back(self, url: str) -> None:
         with self._lock:
             claimed = self._claimed.pop(url, None)

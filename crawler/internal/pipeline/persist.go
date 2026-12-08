@@ -5,6 +5,7 @@ import (
 
 	"github.com/arkivari/crawler/internal/config"
 	"github.com/arkivari/crawler/internal/discover"
+	"github.com/arkivari/crawler/internal/exclude"
 	"github.com/arkivari/crawler/internal/store"
 	"github.com/arkivari/crawler/internal/urlnorm"
 	"github.com/arkivari/crawler/internal/validate"
@@ -13,6 +14,7 @@ import (
 // PersistStats holds counts from storing crawl-as-validation results.
 type PersistStats struct {
 	Validated         int
+	ExcludedArchive   int
 	StoredRows        int
 	ValidationBatches int
 }
@@ -31,9 +33,14 @@ func PersistDiscovery(
 	}
 	var includable []validate.LinkResult
 	for _, r := range checked {
-		if validate.Includable(r) {
-			includable = append(includable, r)
+		if !validate.Includable(r) {
+			continue
 		}
+		if exclude.LinkResultExcluded(r.URL, r.FinalURL) {
+			stats.ExcludedArchive++
+			continue
+		}
+		includable = append(includable, r)
 	}
 	stats.Validated = len(includable)
 	for i := 0; i < len(includable); i += config.ValidationBatchSize {
