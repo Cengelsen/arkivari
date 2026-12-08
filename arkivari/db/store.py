@@ -15,6 +15,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from arkivari.archive import ANONYMOUS_DAILY_CAP, ArchiveResult
+from arkivari.archive_exclude import link_excluded
 from arkivari.quota import utc_today_iso
 
 logger = logging.getLogger(__name__)
@@ -115,45 +116,59 @@ class PostgresArchiveStore:
 
     def pop_next(self) -> str | None:
         with self._lock:
-            with self._pool.connection() as conn:
-                with conn.transaction():
-                    row = conn.execute(
-                        """
-                        SELECT u.id, u.url, u.domain_id, d.base_url
-                        FROM urls u
-                        JOIN domains d ON d.id = u.domain_id
-                        WHERE u.archive_status = 'pending'
-                          AND u.link_status = ANY(%s)
-                          AND d.enabled = TRUE
-                        ORDER BY u.id
-                        FOR UPDATE OF u SKIP LOCKED
-                        LIMIT 1
-                        """,
-                        (list(INCLUDABLE_DB),),
-                    ).fetchone()
-                    if not row:
-                        self._has_pending = False
-                        return None
-                    lease_until = datetime.now(timezone.utc) + LEASE_DURATION
-                    conn.execute(
-                        """
-                        UPDATE urls
-                        SET archive_status = 'leased',
-                            lease_until = %s,
-                            lease_owner = %s,
-                            updated_at = NOW()
-                        WHERE id = %s
-                        """,
-                        (lease_until, self._lease_owner, row["id"]),
-                    )
-            claimed = ClaimedUrl(
-                url=row["url"],
-                url_id=int(row["id"]),
-                domain_id=int(row["domain_id"]),
-                base_url=row["base_url"],
-            )
-            self._claimed[claimed.url] = claimed
-            return claimed.url
+            while True:
+                with self._pool.connection() as conn:
+                    with conn.transaction():
+                        row = conn.execute(
+                            """
+                            SELECT u.id, u.url, u.final_url, u.domain_id, d.base_url
+                            FROM urls u
+                            JOIN domains d ON d.id = u.domain_id
+                            WHERE u.archive_status = 'pending'
+                              AND u.link_status = ANY(%s)
+                              AND d.enabled = TRUE
+                            ORDER BY u.id
+                            FOR UPDATE OF u SKIP LOCKED
+                            LIMIT 1
+                            """,
+                            (list(INCLUDABLE_DB),),
+                        ).fetchone()
+                        if not row:
+                            self._has_pending = False
+                            return None
+                        final = row["final_url"]
+                        final_str = final if isinstance(final, str) else None
+                        if link_excluded(row["url"], final_str):
+                            conn.execute(
+                                "DELETE FROM urls WHERE id = %s",
+                                (row["id"],),
+                            )
+                            logger.debug(
+                                "Deleted excluded URL (not submitted): %s",
+                                row["url"],
+                            )
+                            continue
+
+                        lease_until = datetime.now(timezone.utc) + LEASE_DURATION
+                        conn.execute(
+                            """
+                            UPDATE urls
+                            SET archive_status = 'leased',
+                                lease_until = %s,
+                                lease_owner = %s,
+                                updated_at = NOW()
+                            WHERE id = %s
+                            """,
+                            (lease_until, self._lease_owner, row["id"]),
+                        )
+                claimed = ClaimedUrl(
+                    url=row["url"],
+                    url_id=int(row["id"]),
+                    domain_id=int(row["domain_id"]),
+                    base_url=row["base_url"],
+                )
+                self._claimed[claimed.url] = claimed
+                return claimed.url
 
     def _map_archive_status(self, result: ArchiveResult) -> str:
         if result.status == "skipped":
